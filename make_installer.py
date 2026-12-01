@@ -22,7 +22,7 @@ import time
 
 SRC = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SRC)
-from make_dist import next_version, sync_latest  # noqa: E402
+from make_dist import artifact_dir, next_version, sync_latest  # noqa: E402
 
 
 def find_iscc(arg):
@@ -38,7 +38,7 @@ def find_iscc(arg):
     sys.exit("[X] 找不到 ISCC.exe, 先装 Inno Setup 或用 --iscc 指定路径")
 
 
-def build_iss(src_dir, name, ver, app_dir):
+def build_iss(src_dir, name, ver, app_dir, out_dir):
     has_py = os.path.isfile(os.path.join(src_dir, "python", "pythonw.exe"))
     # 快捷方式指向: 有内嵌 python 直接跑, 否则跑启动器
     if has_py:
@@ -77,7 +77,7 @@ DefaultGroupName=棋盘桌宠五子棋
 UninstallDisplayName=棋盘桌宠五子棋 v{ver}
 UninstallDisplayIcon={{app}}\\pet_icon.ico
 SetupIconFile={os.path.join(SRC, "_tools", "pet_icon.ico")}
-OutputDir={os.path.join(SRC, "dist")}
+OutputDir={artifact_dir(out_dir, ver)}
 OutputBaseFilename={name}_v{ver}_setup
 Compression=none
 {disk_lines}SolidCompression=no
@@ -177,7 +177,7 @@ def main():
     ver = args.version or next_version(out_dir, args.name)
     iscc = find_iscc(args.iscc)
 
-    iss = build_iss(src_dir, args.name, ver, args.app_dir)
+    iss = build_iss(src_dir, args.name, ver, args.app_dir, out_dir)
     iss_path = os.path.join(SRC, "_tools", f"installer_{args.name}.iss")
     with open(iss_path, "w", encoding="utf-8-sig") as f:
         f.write(iss)
@@ -186,15 +186,16 @@ def main():
     r = subprocess.run([iscc, "/Qp", iss_path], capture_output=True, text=True)
     if r.returncode != 0:
         sys.exit(f"[X] ISCC 编译失败:\n{r.stdout[-1500:]}\n{r.stderr[-800:]}")
-    setup = os.path.join(out_dir, f"{args.name}_v{ver}_setup.exe")
+    vdir = artifact_dir(out_dir, ver)
+    setup = os.path.join(vdir, f"{args.name}_v{ver}_setup.exe")
     if not os.path.isfile(setup):
         sys.exit(f"[X] 编译成功但找不到产物: {setup}\n{r.stdout[-800:]}")
     print(f"[OK] {setup}  {os.path.getsize(setup)/1e6:.0f} MB")
     base = f"{args.name}_v{ver}_setup"
     bin_count = 0
-    for extra in sorted(os.listdir(out_dir)):
+    for extra in sorted(os.listdir(vdir)):
         if extra.startswith(base + "-") and extra.endswith(".bin"):
-            bin_path = os.path.join(out_dir, extra)
+            bin_path = os.path.join(vdir, extra)
             bin_count += 1
             print(f"[OK] {bin_path}  {os.path.getsize(bin_path)/1e6:.0f} MB")
     if args.light:

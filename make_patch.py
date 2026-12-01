@@ -31,7 +31,8 @@ import zipfile
 
 SRC = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SRC)
-from make_dist import README, next_version, parse_ver, folder_version, sync_latest  # noqa: E402
+from make_dist import (README, artifact_dir, next_version, parse_ver,  # noqa: E402
+                       folder_version, scan_artifacts, sync_latest)
 
 # 补丁负责分发的代码文件(与 make_dist 的代码载荷一致; version.txt 恒附带)
 SHIP = ("gomoku.py", "start_gomoku.bat", "使用说明.txt")
@@ -118,14 +119,14 @@ def find_baseline(dist, pkg, explicit):
     if not os.path.isdir(dist):
         sys.exit(f"[X] 找不到产物目录 {dist}, 先跑 make_dist.py")
     zips, setups = {}, {}
-    for f in os.listdir(dist):
+    for f, path in scan_artifacts(dist).items():
         v = parse_ver(f, pkg)
         if v is None or "_update_" in f:  # 补丁不算全量基线
             continue
         if f.endswith(".zip"):
-            zips[v] = os.path.join(dist, f)
+            zips[v] = path
         elif f.endswith("_setup.exe"):
-            setups[v] = os.path.join(dist, f)
+            setups[v] = path
     if not zips and not setups:
         sys.exit("[X] dist 里没有任何全量产物(zip/setup.exe), 先跑 make_dist.py --roles all")
     top = max(setups | zips.keys())
@@ -210,10 +211,10 @@ def main():
         return
 
     ver = next_version(args.out, args.name)
-    os.makedirs(args.out, exist_ok=True)
     now = time.strftime("%Y-%m-%d %H:%M:%S")
     zip_path = os.path.join(
-        args.out, f"{args.name}_v{ver}_update_{time.strftime('%Y%m%d')}.zip")
+        artifact_dir(args.out, ver),
+        f"{args.name}_v{ver}_update_{time.strftime('%Y%m%d')}.zip")
 
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for rel in changed:

@@ -175,15 +175,35 @@ def clear_dir(dest):
 
 
 def next_version(out_dir, name):
-    """扫描 out_dir 下已有的 <name>_vX.Y.Z*.zip, patch 位 +1 生成新版本号; 首个版本 1.0.0"""
+    """扫描 out_dir(dist 根 + versions/ 子目录)已有 <name>_vX.Y.Z 产物, patch 位 +1; 首个版本 1.0.0"""
     top = [1, 0, -1]
-    for f in os.listdir(out_dir):
+    for f in scan_artifacts(out_dir):
         m = re.match(rf"^{re.escape(name)}_v(\d+)\.(\d+)\.(\d+)", f)
         if m:
             v = [int(x) for x in m.groups()]
             if v > top:
                 top = v
     return f"{top[0]}.{top[1]}.{top[2] + 1}"
+
+
+def scan_artifacts(out_dir):
+    """返回 {文件名: 绝对路径}: 递归扫 dist 根与 versions/ 子目录; 跳过 latest/ 镜像"""
+    found = {}
+    if not os.path.isdir(out_dir):
+        return found
+    for rt, ds, fs in os.walk(out_dir):
+        if os.path.normpath(rt) == os.path.normpath(out_dir):
+            ds[:] = [d for d in ds if d != "latest"]   # latest 是镜像, 不参与
+        for f in fs:
+            found.setdefault(f, os.path.join(rt, f))
+    return found
+
+
+def artifact_dir(out_dir, ver):
+    """版本归档目录 dist/versions/v<ver>/ (产物按版本入夹)"""
+    d = os.path.join(out_dir, "versions", "v" + ver)
+    os.makedirs(d, exist_ok=True)
+    return d
 
 
 def parse_ver(filename, pkg):
@@ -212,16 +232,16 @@ def sync_latest(out_dir, name):
     同盘优先硬链接(秒完成、不占双倍空间, 拷走/发送时自动变成正常文件), 失败退回复制。
     返回 latest 文件夹路径。"""
     latest = os.path.join(out_dir, "latest")
+    arts = scan_artifacts(out_dir)
     zips, setups = {}, {}
-    if os.path.isdir(out_dir):
-        for f in os.listdir(out_dir):
-            v = parse_ver(f, name)
-            if v is None or "_update_" in f:  # 补丁不算全量
-                continue
-            if f.endswith(".zip"):
-                zips[v] = f
-            elif f.endswith("_setup.exe"):
-                setups[v] = f
+    for f, path in arts.items():
+        v = parse_ver(f, name)
+        if v is None or "_update_" in f:  # 补丁不算全量
+            continue
+        if f.endswith(".zip"):
+            zips[v] = path
+        elif f.endswith("_setup.exe"):
+            setups[v] = path
     if not zips and not setups:
         print("[!] latest 未同步: dist 里还没有全量产物")
         return None
@@ -232,8 +252,8 @@ def sync_latest(out_dir, name):
         kind = "安装包(setup.exe)"
         exe = setups[top]
         files.append(exe)
-        base = exe[:-len(".exe")]
-        files += sorted(f for f in os.listdir(out_dir)
+        base = os.path.basename(exe)[:-len(".exe")]
+        files += sorted(path for f, path in arts.items()
                         if f.startswith(base + "-") and f.endswith(".bin"))
         # setup 由 dist/<name> 文件夹打出, 该文件夹有桌宠包即视为带了
         anims = os.path.join(out_dir, name, "pets", "anims")
@@ -241,13 +261,13 @@ def sync_latest(out_dir, name):
     else:
         kind = "绿色 zip"
         files.append(zips[top])
-        with zipfile.ZipFile(os.path.join(out_dir, zips[top])) as zf:
+        with zipfile.ZipFile(zips[top]) as zf:
             has_pets = any(n.startswith(f"{name}/pets/anims/") for n in zf.namelist())
 
     clear_dir(latest)
     os.makedirs(latest)
-    for f in files:
-        src, dst = os.path.join(out_dir, f), os.path.join(latest, f)
+    for src in files:
+        dst = os.path.join(latest, os.path.basename(src))
         try:
             os.link(src, dst)
         except OSError:
@@ -350,7 +370,7 @@ def main():
     print(f"[OK] 版本 v{ver}  ({dest})")
 
     if args.zip:
-        zip_path = os.path.join(args.out,
+        zip_path = os.path.join(artifact_dir(args.out, ver),
                                 f"{args.name}_v{ver}_{time.strftime('%Y%m%d')}.zip")
         if os.path.isfile(zip_path):
             os.remove(zip_path)
