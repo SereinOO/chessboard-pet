@@ -25,3 +25,5 @@ test_cfg_*.json
 _release_notes_*.md
 _petrepo.txt
 _petrelease/
+_lighttest/
+_pets_dl/

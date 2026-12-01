@@ -1027,7 +1027,8 @@ td{padding:7px;border-bottom:1px solid #eef0f4}
 </section>
 <section id="sec-pets">
   <h2>角色包下载</h2>
-  <div class="sub">精简安装包不带桌宠视频形象, 在这里按需下载(每个角色约 1.2~2GB, 需临时占用约 2 倍磁盘空间); 装完在「形象与动作」里切换</div>
+  <div class="sub">精简安装包不带桌宠视频形象, 在这里按需下载(每个角色约 1.2~2GB, 需临时占用约 2 倍磁盘空间); 装完在「形象与动作」里切换<br>
+  已在别处装过角色? 把那份安装目录里的 <b>pets\\anims</b> 文件夹整个拷到本程序目录同位置, 重启即可, 无需重复下载</div>
   <div class="card">
     <div id="petsbox"><div class="muted">加载中…</div></div>
     <div id="petsprog" style="display:none;margin-top:14px">
@@ -1188,20 +1189,24 @@ async function loadPets(){
   const box = document.getElementById('petsbox');
   try{
     const j = await (await fetch('/api/pets_catalog')).json();
-    if(!j.ok){ box.innerHTML = '<div class="muted">'+(j.error||'下载源未配置')+'</div>'; return; }
+    if(!j.ok){ box.innerHTML = '<div class="muted">'+(j.error||'下载源未配置')+' <a href="#" onclick="loadPets();return false">重试</a></div>'; return; }
     if(j.busy){ pollPets(); return; }
     box.innerHTML = '';
     if(!j.roles.length){ box.innerHTML = '<div class="muted">下载源里还没有角色包</div>'; return; }
     j.roles.forEach(r=>{
       const d=document.createElement('div');
-      d.style.cssText='display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid #eef0f4';
-      d.innerHTML = `<div><b>${r.name}</b> <span class="muted">${r.dir} · ${r.mb} MB${r.installed?' · 已安装 ✓':''}</span></div>`
+      d.style.cssText='display:flex;align-items:center;gap:14px;padding:10px;border:1px solid #eef0f4;border-radius:12px;margin-bottom:10px';
+      const img = r.preview
+        ? '<img src="'+(r.preview.startsWith('/')?r.preview:encodeURI(r.preview))+'" style="width:76px;height:76px;object-fit:contain;background:#f6f7fb;border-radius:10px;flex:none">'
+        : '<div style="width:76px;height:76px;background:#f6f7fb;border-radius:10px;flex:none;display:flex;align-items:center;justify-content:center;font-size:30px">🐾</div>';
+      d.innerHTML = img
+        + '<div style="flex:1;min-width:0"><b style="font-size:15px">'+r.name+'</b><div class="muted" style="margin-top:3px">'+r.dir+' · '+r.mb+' MB'+(r.installed?' · 已安装 ✓':'')+'</div></div>'
         + (r.installed
            ? '<button class="op mini" disabled style="background:#9bb8e8">已安装</button>'
-           : `<button class="op" onclick="dlRole('${r.dir}')">下载安装</button>`);
+           : '<button class="op" onclick="dlRole(\''+r.dir+'\')">下载安装</button>');
       box.appendChild(d);
     });
-  }catch(e){ box.innerHTML = '<div class="muted">加载失败</div>'; }
+  }catch(e){ box.innerHTML = '<div class="muted">加载失败 <a href="#" onclick="loadPets();return false">重试</a></div>'; }
 }
 async function dlRole(dir){
   const j = await (await fetch('/api/pets_download',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({dir:dir})})).json();
@@ -1682,6 +1687,8 @@ load();
                     else:
                         try:
                             cat = app._pets_catalog_get()
+                            mirror0 = next(iter(cat.get("mirrors")
+                                                or [cat.get("base")]), "")
                             roles = []
                             for r in cat.get("roles", []):
                                 d = str(r.get("dir") or "")
@@ -1689,11 +1696,26 @@ load();
                                 installed = (os.path.isdir(pdir) and
                                              os.path.isfile(
                                                  os.path.join(pdir, "pack.json")))
+                                preview = ""
+                                if installed:
+                                    # 本地包预览: 第一个动作目录的 preview.png
+                                    try:
+                                        a0 = sorted(
+                                            x for x in os.listdir(pdir)
+                                            if os.path.exists(os.path.join(
+                                                pdir, x, "preview.png")))[0]
+                                        preview = ("/petimg/anims/%s/%s/preview.png"
+                                                   % (d, a0))
+                                    except (OSError, IndexError):
+                                        pass
+                                elif r.get("preview") and mirror0:
+                                    preview = mirror0.rstrip("/") + "/" + str(r["preview"])
                                 roles.append({
                                     "dir": d,
                                     "name": str(r.get("name") or d),
                                     "mb": round(int(r.get("bytes") or 0) / 1e6),
-                                    "installed": installed})
+                                    "installed": installed,
+                                    "preview": preview})
                             with app._pets_lock:
                                 busy = app._pets_state["phase"] not in (
                                     "idle", "done", "error")
@@ -1803,16 +1825,37 @@ load();
         with opener.open(url, timeout=timeout) as r:
             return r.read()
 
+    @staticmethod
+    def _pets_catalog_urls(url):
+        """catalog 候选地址: ghfast 加速镜像 + 直连, 镜像挂了自动换"""
+        urls = [url]
+        pfx = "https://ghfast.top/"
+        if url.startswith(pfx):
+            urls.append(url[len(pfx):])
+        return urls
+
     def _pets_catalog_get(self, force=False):
-        """拉取并缓存角色包目录(catalog.json), 支持 moved_to 跳到新版目录"""
+        """拉取并缓存角色包目录(catalog.json), 支持 moved_to 跳到新版目录;
+        全部镜像都拉不到时回退最近一次缓存, 页面不至于卡死"""
         now = time.time()
         if (not force and self._pets_catalog
                 and now - self._pets_catalog_at < 300):
             return self._pets_catalog
         url = PET_CATALOG_URL
         cat = None
+        last_err = None
         for _ in range(3):          # 最多跟 3 跳 moved_to
-            cat = json.loads(self._pets_open_url(url, timeout=20).decode("utf-8"))
+            for u in self._pets_catalog_urls(url):
+                try:
+                    cat = json.loads(
+                        self._pets_open_url(u, timeout=10).decode("utf-8"))
+                    break
+                except Exception as e:
+                    last_err = e
+            if cat is None:
+                if self._pets_catalog:      # 有旧缓存先顶上
+                    return self._pets_catalog
+                raise RuntimeError(f"下载源不可达: {last_err}")
             nxt = str(cat.get("moved_to") or "")
             if nxt and nxt != url:
                 url = nxt
@@ -1843,37 +1886,44 @@ load();
                           if r.get("dir") == role_dir), None)
             if not entry:
                 raise RuntimeError("下载源里没有这个角色")
-            url = cat["base"].rstrip("/") + "/" + str(entry["file"])
+            fname = str(entry["file"])
             total = int(entry.get("bytes") or 0)
             want_sha = str(entry.get("sha256") or "")
+            bases = [str(b).rstrip("/") for b in (cat.get("mirrors")
+                                                  or [cat.get("base")]) if b]
 
-            with self._pets_lock:
-                st.update(phase="download", got=0, total=total, msg="连接下载源…")
             os.makedirs(tmp_dir, exist_ok=True)
-            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-            opener.addheaders = [("User-Agent", "chessboard-desktop-pet")]
-            h = hashlib.sha256()
-            got = 0
-            with opener.open(url, timeout=60) as r, open(tmp_zip, "wb") as f:
-                if not total:
-                    total = int(r.headers.get("Content-Length") or 0)
+            last_err = None
+            for base in bases:          # 逐镜像尝试, 镜像挂了换下一个
+                url = f"{base}/{fname}"
+                try:
                     with self._pets_lock:
-                        st["total"] = total
-                last_ui = 0.0
-                while True:
-                    chunk = r.read(262144)
-                    if not chunk:
-                        break
-                    f.write(chunk)
-                    h.update(chunk)
-                    got += len(chunk)
-                    if time.time() - last_ui > 0.5:   # 半秒刷一次进度
-                        last_ui = time.time()
-                        with self._pets_lock:
-                            st.update(got=got, total=total,
-                                      msg=f"下载中 {got/1e9:.2f}/{total/1e9:.2f} GB")
-            if want_sha and h.hexdigest() != want_sha:
-                raise RuntimeError("文件校验不符(下载不完整), 请重试")
+                        st.update(phase="download", got=0, total=total,
+                                  msg=f"连接下载源…({base.split('/')[2]})")
+                    if self._pets_range_ok(url):
+                        self._pets_dl_segmented(url, tmp_zip, total)
+                    else:
+                        self._pets_dl_stream(url, tmp_zip, total)
+                    break
+                except Exception as e:
+                    last_err = e
+                    try:
+                        if os.path.isfile(tmp_zip):
+                            os.remove(tmp_zip)
+                    except OSError:
+                        pass
+            else:
+                raise RuntimeError(f"下载失败: {last_err}")
+
+            if want_sha:                # 分段下载无法边下边算, 下载完统一校验
+                with self._pets_lock:
+                    st.update(msg="校验文件完整性…")
+                h = hashlib.sha256()
+                with open(tmp_zip, "rb") as f:
+                    for chunk in iter(lambda: f.read(1 << 22), b""):
+                        h.update(chunk)
+                if h.hexdigest() != want_sha:
+                    raise RuntimeError("文件校验不符(下载不完整), 请重试")
 
             with self._pets_lock:
                 st.update(phase="extract", msg="解压安装中…(约 1~3 分钟)")
@@ -1905,6 +1955,115 @@ load();
         with self._pets_lock:
             st.update(phase="done", msg="安装完成")
         self.eq.put(("pets_installed", role_dir))
+
+    def _pets_open(self, url, timeout=30, range_req=None):
+        """带旁路代理的 urllib open"""
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        headers = {"User-Agent": "chessboard-desktop-pet"}
+        if range_req is not None:
+            headers["Range"] = range_req
+        req = urllib.request.Request(url, headers=headers)
+        return opener.open(req, timeout=timeout)
+
+    def _pets_range_ok(self, url):
+        """下载源是否支持断点 Range(不支持则退回单流下载)"""
+        try:
+            with self._pets_open(url, timeout=20, range_req="bytes=0-0") as r:
+                return (int(r.getcode() or 0) == 206
+                        and "/" in (r.headers.get("Content-Range") or ""))
+        except Exception:
+            return False
+
+    def _pets_dl_segmented(self, url, path, total, nseg=8):
+        """8 线程分段并行下载(github release 支持 Range, 提速数倍)"""
+        if not total:
+            with self._pets_open(url, timeout=30) as r:
+                total = int(r.headers.get("Content-Length") or 0)
+            if not total:
+                return self._pets_dl_stream(url, path, total)
+        seg = (total + nseg - 1) // nseg
+        bounds = [(i * seg, min((i + 1) * seg, total) - 1)
+                  for i in range(nseg) if i * seg < total]
+        with open(path, "wb") as f:
+            f.truncate(total)
+        counter = [0]          # 已下字节(所有线程累加)
+        lock = threading.Lock()
+        errors = []
+
+        def seg_worker(start, end, offset):
+            for attempt in range(3):
+                pos = offset
+                try:
+                    with self._pets_open(url, timeout=60,
+                                         range_req=f"bytes={start}-{end}") as r,\
+                            open(path, "r+b") as f:
+                        f.seek(pos)
+                        while True:
+                            chunk = r.read(262144)
+                            if not chunk:
+                                break
+                            f.write(chunk)
+                            pos += len(chunk)
+                            with lock:
+                                counter[0] += len(chunk)
+                    if pos > end:
+                        return
+                except Exception as e:
+                    if attempt == 2:
+                        errors.append(e)
+                    # 断点续传: 从失败位置继续
+                    start = start + (pos - offset)
+                    offset = pos
+                    if start > end:
+                        return
+
+        threads = [threading.Thread(target=seg_worker,
+                                    args=(s, e, s), daemon=True)
+                   for s, e in bounds]
+        for t in threads:
+            t.start()
+        last_t, last_got = time.time(), 0
+        while any(t.is_alive() for t in threads):
+            time.sleep(0.5)
+            with lock:
+                got = counter[0]
+            now = time.time()
+            spd = (got - last_got) / max(now - last_t, 0.001)
+            last_t, last_got = now, got
+            if errors:
+                raise RuntimeError(f"分段下载失败: {errors[0]}")
+            with self._pets_lock:
+                st_msg = (f"下载中 {got/1e9:.2f}/{total/1e9:.2f} GB"
+                          f"（{spd/1e6:.1f} MB/s, 8 线程并行）")
+                self._pets_state.update(got=got, total=total, msg=st_msg)
+        for t in threads:
+            t.join()
+
+    def _pets_dl_stream(self, url, path, total):
+        """单流顺序下载(镜像不支持 Range 时兜底)"""
+        h_got = [0]
+        with self._pets_open(url, timeout=60) as r, open(path, "wb") as f:
+            if not total:
+                total = int(r.headers.get("Content-Length") or 0)
+                with self._pets_lock:
+                    self._pets_state["total"] = total
+            last_ui, last_t, last_got = 0.0, time.time(), 0
+            while True:
+                chunk = r.read(262144)
+                if not chunk:
+                    break
+                f.write(chunk)
+                h_got[0] += len(chunk)
+                if time.time() - last_ui > 0.5:   # 半秒刷一次进度
+                    last_ui = time.time()
+                    now, got = time.time(), h_got[0]
+                    spd = (got - last_got) / max(now - last_t, 0.001)
+                    last_t, last_got = now, got
+                    with self._pets_lock:
+                        self._pets_state.update(
+                            got=got, total=total,
+                            msg=(f"下载中 {got/1e9:.2f}/{total/1e9:.2f} GB"
+                                 f"（{spd/1e6:.1f} MB/s）"))
 
     def _pets_after_install(self, role_dir):
         """角色包装完: 重载形象列表; 原来只有 canvas 兜底形象时切到新形象"""

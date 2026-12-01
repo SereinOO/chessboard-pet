@@ -24,6 +24,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -76,10 +77,47 @@ def latest_pets_tag(repo):
     return f"pets-v{max(int(x) for x in tags) + 1}" if tags else "pets-v1"
 
 
+def role_preview_src(role_dir):
+    """角色形象预览源图: 第一个动作目录里的 preview.png (import_anims 生成)"""
+    pdir = os.path.join(ANIMS, role_dir)
+    try:
+        anims = sorted(d for d in os.listdir(pdir)
+                       if os.path.exists(os.path.join(pdir, d, "preview.png")))
+    except OSError:
+        return None
+    return os.path.join(pdir, anims[0], "preview.png") if anims else None
+
+
+def build_previews(roles, out_dir):
+    """生成每角色预览图 preview_<dir>.png (高 220px, RGBA); PIL 缺失则原样拷贝
+    注意: GitHub Release 资产是平铺命名(没有子目录), 所以用前缀区分放 OUT_DIR 根"""
+    prev_dir = out_dir
+    os.makedirs(prev_dir, exist_ok=True)
+    out = {}
+    for r in roles:
+        src = role_preview_src(r)
+        dst = os.path.join(prev_dir, f"preview_{r}.png")
+        if not src:
+            print(f"[!] 角色 {r} 没有预览图源, 跳过")
+            continue
+        try:
+            from PIL import Image
+            im = Image.open(src)
+            h = 220
+            w = max(1, round(im.width * h / im.height))
+            im.resize((w, h), Image.LANCZOS).save(dst, optimize=True)
+        except ImportError:
+            shutil.copyfile(src, dst)
+        out[r] = os.path.getsize(dst)
+        print(f"[OK] 预览图 {dst}  {out[r]/1024:.0f} KB")
+    return out
+
+
 def build_packages(roles, tag):
-    """逐角色 zip + catalog.json -> _petrelease/; 返回 catalog dict"""
+    """逐角色 zip + previews/ + catalog.json -> _petrelease/; 返回 catalog dict"""
     clear_dir(OUT_DIR)
     os.makedirs(OUT_DIR)
+    previews = build_previews(roles, OUT_DIR)
     roles_meta = []
     for r in roles:
         src = os.path.join(ANIMS, r)
@@ -98,9 +136,12 @@ def build_packages(roles, tag):
         print(f"[OK] {zip_path}  {size/1e9:.2f} GB  sha256={sha[:12]}…")
         roles_meta.append({"dir": r, "name": pack_display_name(r),
                            "file": os.path.basename(zip_path),
-                           "bytes": size, "sha256": sha})
-    catalog = {"catalog_ver": 1, "moved_to": "",
+                           "bytes": size, "sha256": sha,
+                           "preview": (f"preview_{r}.png" if r in previews
+                                       else "")})
+    catalog = {"catalog_ver": 2, "moved_to": "",
                "base": "",                 # 上传后按真实 repo 回填
+               "mirrors": [],              # 上传后回填: ghfast 加速 + 直连
                "roles": roles_meta}
     cat_path = os.path.join(OUT_DIR, "catalog.json")
     with open(cat_path, "w", encoding="utf-8") as f:
@@ -157,9 +198,14 @@ def main():
     # 先传 catalog 前要回填 base, 否则下载端拿不到地址; 但 base 含 tag, tag 已定, 直接回填
     base = f"{GHFAST}/{repo}/releases/download/{tag}"
     catalog["base"] = base
+    catalog["mirrors"] = [base, f"https://github.com/{repo}/releases/download/{tag}"]
     with open(cat_path, "w", encoding="utf-8") as f:
         json.dump(catalog, f, ensure_ascii=False, indent=1)
     cmd += [os.path.join(OUT_DIR, r["file"]) for r in catalog["roles"]] + [cat_path]
+    for r in catalog["roles"]:
+        p = os.path.join(OUT_DIR, f"preview_{r['dir']}.png")
+        if r.get("preview") and os.path.isfile(p):
+            cmd.append(p)
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
         sys.exit(f"[X] 上传失败:\n{r.stdout[-800:]}\n{r.stderr[-800:]}")
