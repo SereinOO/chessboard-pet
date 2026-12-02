@@ -16,6 +16,7 @@
 """
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -201,6 +202,30 @@ def main():
     if args.light:
         if bin_count:
             sys.exit("[X] 精简包不该生成 .bin(检查 DiskSpanning 设置)")
+        # 恒定安装包目录: dist/安装包/ 永远放最新精简 exe,
+        # 不管之前有没有安装过, 同事都双击这一个(没装过=全新安装, 装过=自动升级)
+        uni = os.path.join(out_dir, "安装包")
+        os.makedirs(uni, exist_ok=True)
+        for old in os.listdir(uni):
+            if old.endswith(".exe"):
+                try:
+                    os.remove(os.path.join(uni, old))
+                except OSError:
+                    pass
+        dst = os.path.join(uni, os.path.basename(setup))
+        try:
+            os.link(setup, dst)
+        except OSError:
+            shutil.copy2(setup, dst)
+        with open(os.path.join(uni, "使用说明.txt"), "w", encoding="utf-8") as f:
+            f.write("棋盘桌宠五子棋 安装包\n====================\n\n"
+                    "双击里面的 setup.exe 即可:\n"
+                    "· 没装过 = 全新安装\n"
+                    "· 装过的任意旧版 = 自动升级(昵称/好友/战绩/已装角色都保留)\n\n"
+                    "· 没有代码签名, 第一次运行点「更多信息 → 仍要运行」\n"
+                    "· 装完桌宠右键 → 设置 → 「📦 角色包」在线下载宠物形象\n"
+                    "· 安装前退出桌宠; 忘了退出安装器也会自动关闭它\n")
+        print(f"[OK] 恒定安装包已更新: {dst}")
         # 精简包: 不算全量产物, 不进 make_patch 基线/latest, 版本号也不写回源文件夹
         print("[OK] 精简安装包: 发这单个 exe 给同事即可, "
               "角色包由同事装完在设置页在线下载")

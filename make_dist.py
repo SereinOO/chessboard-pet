@@ -187,13 +187,14 @@ def next_version(out_dir, name):
 
 
 def scan_artifacts(out_dir):
-    """返回 {文件名: 绝对路径}: 递归扫 dist 根与 versions/ 子目录; 跳过 latest/ 镜像"""
+    """返回 {文件名: 绝对路径}: 递归扫 dist 根与 versions/ 子目录; 跳过 latest/ 镜像与 安装包/ 恒定夹"""
     found = {}
     if not os.path.isdir(out_dir):
         return found
+    skip = ("latest", "安装包")
     for rt, ds, fs in os.walk(out_dir):
         if os.path.normpath(rt) == os.path.normpath(out_dir):
-            ds[:] = [d for d in ds if d != "latest"]   # latest 是镜像, 不参与
+            ds[:] = [d for d in ds if d not in skip]   # latest 是镜像, 安装包 是恒定夹, 都不参与
         for f in fs:
             found.setdefault(f, os.path.join(rt, f))
     return found
