@@ -37,7 +37,7 @@ from make_dist import available_roles, clear_dir  # noqa: E402
 ANIMS = os.path.join(SRC, "pets", "anims")
 OUT_DIR = os.path.join(SRC, "_petrelease")
 REPO_FILE = os.path.join(SRC, "_petrepo.txt")     # 记住仓库, 下次不用再输
-GHFAST = "https://ghfast.top/https://github.com"  # 国内加速镜像
+GHFAST = "https://gh-proxy.com/https://github.com"  # 国内加速镜像(ghfast 会间歇 10054, 改用 gh-proxy)
 
 
 def sha256_file(path):
@@ -157,6 +157,8 @@ def main():
     ap.add_argument("--tag", default=None, help="Release tag, 默认自动 pets-vN+1")
     ap.add_argument("--move-old", dest="move_old", metavar="OLDTAG",
                     help="把旧 tag 的 catalog.json 改为跳到本次新地址(通知老用户)")
+    ap.add_argument("--reuse", action="store_true",
+                    help="复用 _petrelease 里已打好的包直接上传(跳过重新打包的 20 分钟)")
     args = ap.parse_args()
 
     roles_all = available_roles()
@@ -183,7 +185,19 @@ def main():
             sys.exit("[X] gh 未登录, 先在终端运行: gh auth login")
 
     tag = args.tag or (latest_pets_tag(repo) if args.upload else "pets-v1")
-    catalog, cat_path = build_packages(roles, tag)
+    cat_path = os.path.join(OUT_DIR, "catalog.json")
+    if args.reuse:
+        # 复用已打好的包: catalog.json 必须存在且与本次 tag/roles 匹配
+        if not os.path.isfile(cat_path):
+            sys.exit(f"[X] --reuse 需要 {cat_path}, 请先不带 --reuse 打包一次")
+        catalog = json.load(open(cat_path, encoding="utf-8"))
+        for r in catalog.get("roles", []):
+            fp = os.path.join(OUT_DIR, r["file"])
+            if not os.path.isfile(fp):
+                sys.exit(f"[X] --reuse 缺少 {fp}")
+        print(f"[OK] 复用已打包的 {len(catalog['roles'])} 个角色 (跳过重打包)")
+    else:
+        catalog, cat_path = build_packages(roles, tag)
 
     if not args.upload:
         print(f"\n[OK] 已打包到 {OUT_DIR} (未上传)")
@@ -198,7 +212,9 @@ def main():
     # 先传 catalog 前要回填 base, 否则下载端拿不到地址; 但 base 含 tag, tag 已定, 直接回填
     base = f"{GHFAST}/{repo}/releases/download/{tag}"
     catalog["base"] = base
-    catalog["mirrors"] = [base, f"https://github.com/{repo}/releases/download/{tag}"]
+    catalog["mirrors"] = [base,
+                          f"https://github.com/{repo}/releases/download/{tag}",
+                          f"https://ghfast.top/https://github.com/{repo}/releases/download/{tag}"]
     with open(cat_path, "w", encoding="utf-8") as f:
         json.dump(catalog, f, ensure_ascii=False, indent=1)
     cmd += [os.path.join(OUT_DIR, r["file"]) for r in catalog["roles"]] + [cat_path]
@@ -212,7 +228,7 @@ def main():
     rel_url = r.stdout.strip() or f"https://github.com/{repo}/releases/tag/{tag}"
     print(f"[OK] 发布完成: {rel_url}")
 
-    catalog_url = f"{base}/catalog.json"
+    catalog_url = f"{base}/catalog.json?v=2"   # cache-buster: 防代理缓存旧 catalog
     print(f"\n>>> 把这一行填进 gomoku.py:")
     print(f'    PET_CATALOG_URL = "{catalog_url}"')
     # 自动写回 gomoku.py(已填过别的地址则替换; 没填过则提醒)

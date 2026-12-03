@@ -14,7 +14,7 @@ if os.path.exists(CFG):
     os.remove(CFG)
 
 # 屏幕外 + 透明度0(自测约定, 不闪现窗口)
-a = g.App(27189, start_pos=(3100, 100), config_path=CFG)
+a = g.App(27189, start_pos=(-32000, -32000), config_path=CFG, start_alpha=0.0)
 a.root.attributes("-alpha", 0.0)
 a.alpha = 0.0
 

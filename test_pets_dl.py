@@ -89,7 +89,7 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 # ---------------- 被测 App(屏外+全透明) ----------------
 g.PET_CATALOG_URL = f"http://127.0.0.1:{SRV_PORT}/catalog.json"
 CFG = os.path.join(TMP, "config.json")
-app = g.App(27215, start_pos=(3100, 100), config_path=CFG)
+app = g.App(27215, start_pos=(-32000, -32000), config_path=CFG, start_alpha=0.0)
 app.root.attributes("-alpha", 0.0)
 app.alpha = 0.0
 

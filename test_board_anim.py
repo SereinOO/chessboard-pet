@@ -28,8 +28,8 @@ for p in (CFG_A, CFG_B):
     if os.path.exists(p):
         os.remove(p)
 
-a = g.App(27190, start_pos=(3100, 100), config_path=CFG_A)
-b = g.App(27191, start_pos=(3100, 500), config_path=CFG_B)
+a = g.App(27190, start_pos=(-32000, -32000), config_path=CFG_A, start_alpha=0.0)
+b = g.App(27191, start_pos=(-32000, -8000), config_path=CFG_B, start_alpha=0.0)
 a.root.attributes("-alpha", 0.0)
 b.root.attributes("-alpha", 0.0)
 a.alpha = b.alpha = 0.0

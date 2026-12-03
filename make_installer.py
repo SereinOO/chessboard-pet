@@ -98,8 +98,12 @@ Source: "{{#Src}}\\*"; DestDir: "{{app}}"; Flags: recursesubdirs createallsubdir
 ; 快捷方式/卸载器图标引用 {{app}}\\pet_icon.ico, 必须随包安装(缺了会显示空白页图标)
 Source: "{os.path.join(SRC, '_tools', 'pet_icon.ico')}"; DestDir: "{{app}}"; Flags: ignoreversion
 
+[InstallDelete]
+; 从旧版升级时清掉旧桌面图标名, 避免桌面同时出现「棋盘桌宠」和「desktop_pet」两个入口
+Type: files; Name: "{{userdesktop}}\\棋盘桌宠.lnk"
+
 [Icons]
-Name: "{{userdesktop}}\\棋盘桌宠"; Filename: "{target}"; Parameters: {params}; WorkingDir: "{{app}}"; IconFilename: "{{app}}\\pet_icon.ico"; Tasks: desktopicon
+Name: "{{userdesktop}}\\desktop_pet"; Filename: "{target}"; Parameters: {params}; WorkingDir: "{{app}}"; IconFilename: "{{app}}\\pet_icon.ico"; Tasks: desktopicon
 Name: "{{userprograms}}\\棋盘桌宠五子棋"; Filename: "{target}"; Parameters: {params}; WorkingDir: "{{app}}"; IconFilename: "{{app}}\\pet_icon.ico"; Tasks: startmenu
 Name: "{{userprograms}}\\棋盘桌宠五子棋\\卸载棋盘桌宠"; Filename: "{{uninstallexe}}"; Tasks: startmenu
 
@@ -135,7 +139,7 @@ begin
     else
     begin
       if Pos('首次安装', WizardForm.ReadyMemo.Text) = 0 then
-        WizardForm.ReadyMemo.Lines.Add('首次安装: 装完双击桌面「棋盘桌宠」即可启动。');
+        WizardForm.ReadyMemo.Lines.Add('首次安装: 装完双击桌面「desktop_pet」即可启动。');
     end;
   end;
 end;
@@ -144,7 +148,7 @@ end;
 SelectDirDesc=选择安装位置
 SelectDirLabel3=安装程序将把 [name] 安装到下列文件夹。
 FinishedHeadingLabel=棋盘桌宠五子棋 v{ver} 安装完成
-FinishedLabelNoIcons=安装完成。桌面双击「棋盘桌宠」即可开始; 联机对局填对方 IP。
+FinishedLabelNoIcons=安装完成。桌面双击「desktop_pet」即可开始; 联机对局填对方 IP。
 """
 
 
@@ -177,6 +181,12 @@ def main():
 
     ver = args.version or next_version(out_dir, args.name)
     iscc = find_iscc(args.iscc)
+
+    # 把真实版本号写回源目录 version.txt, 装完设置页「关于」显示的就是这个版本。
+    # make_dist 生成的是占位 v1.0.0, 精简包此前没同步 -> 页面显示的版本一直是错的。
+    with open(os.path.join(src_dir, "version.txt"), "w",
+              encoding="utf-8") as f:
+        f.write(f"版本: v{ver}\n打包时间: {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
 
     iss = build_iss(src_dir, args.name, ver, args.app_dir, out_dir)
     iss_path = os.path.join(SRC, "_tools", f"installer_{args.name}.iss")
@@ -226,15 +236,12 @@ def main():
                     "· 装完桌宠右键 → 设置 → 「📦 角色包」在线下载宠物形象\n"
                     "· 安装前退出桌宠; 忘了退出安装器也会自动关闭它\n")
         print(f"[OK] 恒定安装包已更新: {dst}")
-        # 精简包: 不算全量产物, 不进 make_patch 基线/latest, 版本号也不写回源文件夹
+        # 精简包: 不算全量产物, 不进 make_patch 基线/latest
         print("[OK] 精简安装包: 发这单个 exe 给同事即可, "
               "角色包由同事装完在设置页在线下载")
         return
     print("[OK] 同事需把 setup.exe 与 setup-*.bin 放在同一文件夹后双击 setup.exe")
-    # 同步版本号回源文件夹, 供 make_patch.py 按"最新全量版"定补丁基线
-    with open(os.path.join(src_dir, "version.txt"), "w", encoding="utf-8") as f:
-        f.write(f"版本: v{ver}\n打包时间: {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
-    print(f"[OK] 源文件夹 version.txt 已同步为 v{ver}")
+    print(f"[OK] 源文件夹 version.txt 已同步为 v{ver}  (make_patch 基线用)")
     # 同步 dist/latest/ (整夹发给同事的最新全量版)
     sync_latest(out_dir, args.name)
 

@@ -35,7 +35,8 @@ from make_dist import (README, artifact_dir, next_version, parse_ver,  # noqa: E
                        folder_version, scan_artifacts, sync_latest)
 
 # 补丁负责分发的代码文件(与 make_dist 的代码载荷一致; version.txt 恒附带)
-SHIP = ("gomoku.py", "start_gomoku.bat", "使用说明.txt")
+SHIP = ("gomoku.py", "xiangqi.py", "tank.py", "bomber.py",
+        "start_gomoku.bat", "使用说明.txt")
 # 基线里不参与差异比较的文件
 BASE_EXCLUDE = ("version.txt", "config.json")
 # 基线里跳过的大目录前缀
@@ -186,6 +187,9 @@ def main():
     # 3. 当前代码快照(使用说明.txt 直接复用 make_dist 的 README, 永远同步)
     snap = {
         "gomoku.py": open(gpy, "rb").read(),
+        "xiangqi.py": open(os.path.join(SRC, "xiangqi.py"), "rb").read(),
+        "tank.py": open(os.path.join(SRC, "tank.py"), "rb").read(),
+        "bomber.py": open(os.path.join(SRC, "bomber.py"), "rb").read(),
         "start_gomoku.bat": open(bat, "rb").read(),
         "使用说明.txt": README.encode("utf-8"),
     }

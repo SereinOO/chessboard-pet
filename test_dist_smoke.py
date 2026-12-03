@@ -14,7 +14,7 @@ print("skins:", [(s.get("name"), s.get("type", "?")) for s in skins])
 cfg = os.path.join(DIST, "config.json")
 print("config_path:", cfg, "| 存在:", os.path.isfile(cfg))
 
-app = gomoku.App(27250, start_pos=(3100, 100), config_path=cfg)
+app = gomoku.App(27250, start_pos=(-32000, -32000), config_path=cfg, start_alpha=0.0)
 app.root.update()
 print("启动OK, 窗口尺寸:", app.root.winfo_width(), "x", app.root.winfo_height())
 app.root.destroy()

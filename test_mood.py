@@ -10,7 +10,7 @@ from gomoku import App, MOOD_WIN_KW, MOOD_LOSE_KW
 cfg = os.path.join(tempfile.gettempdir(), "mood_test_cfg.json")
 if os.path.exists(cfg):
     os.remove(cfg)
-app = App(27199, start_pos=(3100, 100), config_path=cfg)
+app = App(27199, start_pos=(-32000, -32000), config_path=cfg, start_alpha=0.0)
 app.root.attributes("-alpha", 0.0)   # 按约定: 测试窗口放屏外且不可见
 app.root.update()
 

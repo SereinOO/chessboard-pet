@@ -34,7 +34,7 @@ import gomoku
 skins = gomoku.load_skin_list()
 print("SKINS:", [(s.get("name"), s.get("type", "?")) for s in skins])
 assert len(skins) >= 5, "角色包没被识别"
-app = gomoku.App(27260, start_pos=(3100,100), config_path=r"{probe}")
+app = gomoku.App(27260, start_pos=(-32000,-32000), config_path=r"{probe}", start_alpha=0.0)
 app.root.update()
 print("SIZE:", app.root.winfo_width(), app.root.winfo_height())
 app.root.destroy()
